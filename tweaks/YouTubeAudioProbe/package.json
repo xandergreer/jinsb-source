@@ -1,0 +1,16 @@
+{
+  "id": "com.xandergreer.appvol.ytprobe",
+  "name": "YouTube Audio Probe",
+  "version": "1.0",
+  "author": "xandergreer",
+  "section": "Apps",
+  "app": "com.google.ios.youtube",
+  "description": "Read-only diagnostic. Logs which audio-render classes YouTube actually calls on this build (AVSampleBufferAudioRenderer and others), to find the real volume hook point. Changes no audio.",
+  "prefs": [
+    {
+      "key": "n1",
+      "kind": "note",
+      "title": "Diagnostic only — changes nothing. Apps tab, pick YouTube, tap Inject, play a video ~10s, then read the Log tab for [YTProbe] lines. A 'CALL' line names a class that is in YouTube's audio path."
+    }
+  ]
+}
