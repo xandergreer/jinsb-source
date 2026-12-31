@@ -1,0 +1,50 @@
+{
+ "name": "Arctic's jinsb tweaks",
+ "description": "Personal jinsb source for xandergreer.",
+ "packages": [
+  {
+   "id": "com.xandergreer.camremap",
+   "name": "Camera Remap",
+   "version": "1.0",
+   "author": "xandergreer",
+   "description": "Remap the Camera Control button (iPhone 16/17): a press does what you choose instead of opening the Camera.",
+   "section": "Buttons",
+   "prefs": [
+    {
+     "key": "note1",
+     "kind": "note",
+     "title": "Changes what a Camera Control button press does. After a respring, open jinsb once to inject."
+    },
+    {
+     "key": "action",
+     "title": "When the camera button is pressed",
+     "kind": "choice",
+     "options": [
+      "Open Camera (default)",
+      "Launch an app",
+      "Run a Shortcut",
+      "Flashlight",
+      "Screenshot",
+      "Lock",
+      "Mute ring",
+      "Nothing"
+     ],
+     "default": "Open Camera (default)"
+    },
+    {
+     "key": "appid",
+     "title": "App to launch (bundle id, for \"Launch an app\")",
+     "kind": "text",
+     "default": "com.apple.mobilenotes"
+    },
+    {
+     "key": "shortcut",
+     "title": "Shortcut name (for \"Run a Shortcut\")",
+     "kind": "text",
+     "default": ""
+    }
+   ],
+   "script": "// Camera Remap — a press of the Camera Control button (iPhone 16 / 17) does what you choose\n// instead of opening the Camera.\n//\n// How it works: SpringBoard routes every camera-button launch through\n// -[SBCameraHardwareButton _launchCameraIfReady]. We hook that one method. When the button is\n// mapped to something other than the Camera, we run that action and skip the original call, so\n// the Camera never opens. Mirrors how RealActionButton remaps the Action button.\n//\n// Built from the iOS 26.1 SpringBoard (iPhone 17 family). If iOS 27 renamed the class or method,\n// the load line below logs it and nothing is hooked (no crash) — send me that log and I'll adjust.\n\nvar BTN = \"SBCameraHardwareButton\";\nvar on = true;\n\nfunction action() { return String(pref(\"action\") || \"Open Camera (default)\"); }\n\n// Perform the chosen action. All of these are plain SpringBoard message sends (same set as\n// RealActionButton). Wrapped so a bad app id / shortcut name can never take SpringBoard down.\nfunction fire() {\n  var app = cls(\"UIApplication\").sharedApplication();\n  var a = action();\n  try {\n    if (a === \"Launch an app\") {\n      var id = String(pref(\"appid\") || \"\").trim();\n      if (id.length) app.launchApplicationWithIdentifier_suspended_(id, false);\n    } else if (a === \"Run a Shortcut\") {\n      var name = String(pref(\"shortcut\") || \"\").trim();\n      if (name.length) {\n        var url = cls(\"NSURL\").URLWithString_(\"shortcuts://run-shortcut?name=\" + encodeURIComponent(name));\n        if (url) app.openURL_options_completionHandler_(url, {}, null);\n      }\n    } else if (a === \"Flashlight\") {\n      var fc = cls(\"SBUIFlashlightController\").sharedInstance();\n      if (fc) fc.setLevel_(fc.level() ? 0 : 4);\n    } else if (a === \"Screenshot\") {\n      app.takeScreenshot();\n    } else if (a === \"Lock\") {\n      app._simulateLockButtonPress();\n    } else if (a === \"Mute ring\") {\n      var r = app.ringerControl();\n      if (r) r.setRingerMuted_withFeedback_reason_clientType_(!r._accessibilityIsRingerMuted(), true, \"CameraRemap\", 0);\n    }\n    // \"Nothing\" -> swallow the press.  \"Open Camera (default)\" never reaches fire().\n  } catch (e) { log(\"[CameraRemap] action error:\", String(e)); }\n}\n\n// Mirror SpringBoard's own gate so we act at exactly the moment the Camera would have launched,\n// not on the intermediate calls where it would no-op. If the getters aren't present (e.g. a\n// different iOS build), treat it as ready and act on entry.\nfunction ready(self) {\n  try {\n    var s = self.shouldLaunchCameraCondition();\n    var l = self.longPressCondition();\n    if (!s || !l) return true;\n    return !!s.isMet() && !!l.isMet();\n  } catch (e) { return true; }\n}\n\nhook(BTN, \"_launchCameraIfReady\", function(self, orig) {\n  if (!on) return orig();                              // tweak switched off\n  if (action() === \"Open Camera (default)\") return orig();  // leave stock behavior\n  try {\n    if (!ready(self)) return orig();                   // not a real launch yet; let it no-op\n  } catch (e) { return orig(); }\n  fire();                                               // our action instead of the Camera\n  // no orig() -> the Camera does not open\n});\n\nonSwitch(function(state) { on = state; });\n\n// One-time diagnostic, so we can confirm the class/method on the actual device.\n(function () {\n  var c = cls(BTN);\n  log(\"[CameraRemap] loaded — class \" + BTN + \" \" + (c ? \"present\" : \"MISSING\") +\n      \" | action=\" + action() + \" | \" + device.model + \" \" + device.system);\n})();\n"
+  }
+ ]
+}

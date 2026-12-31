@@ -1,0 +1,34 @@
+{
+  "id": "com.xandergreer.camremap",
+  "name": "Camera Remap",
+  "version": "1.0",
+  "author": "xandergreer",
+  "description": "Remap the Camera Control button (iPhone 16/17): a press does what you choose instead of opening the Camera.",
+  "section": "Buttons",
+  "prefs": [
+    {
+      "key": "note1",
+      "kind": "note",
+      "title": "Changes what a Camera Control button press does. After a respring, open jinsb once to inject."
+    },
+    {
+      "key": "action",
+      "title": "When the camera button is pressed",
+      "kind": "choice",
+      "options": ["Open Camera (default)", "Launch an app", "Run a Shortcut", "Flashlight", "Screenshot", "Lock", "Mute ring", "Nothing"],
+      "default": "Open Camera (default)"
+    },
+    {
+      "key": "appid",
+      "title": "App to launch (bundle id, for \"Launch an app\")",
+      "kind": "text",
+      "default": "com.apple.mobilenotes"
+    },
+    {
+      "key": "shortcut",
+      "title": "Shortcut name (for \"Run a Shortcut\")",
+      "kind": "text",
+      "default": ""
+    }
+  ]
+}
