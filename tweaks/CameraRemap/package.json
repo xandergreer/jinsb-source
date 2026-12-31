@@ -1,7 +1,7 @@
 {
   "id": "com.xandergreer.camremap",
   "name": "Camera Remap",
-  "version": "1.0",
+  "version": "1.1",
   "author": "xandergreer",
   "description": "Remap the Camera Control button (iPhone 16/17): a press does what you choose instead of opening the Camera.",
   "section": "Buttons",

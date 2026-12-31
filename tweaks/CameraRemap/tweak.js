@@ -1,21 +1,24 @@
 // Camera Remap — a press of the Camera Control button (iPhone 16 / 17) does what you choose
 // instead of opening the Camera.
 //
-// How it works: SpringBoard routes every camera-button launch through
-// -[SBCameraHardwareButton _launchCameraIfReady]. We hook that one method. When the button is
-// mapped to something other than the Camera, we run that action and skip the original call, so
-// the Camera never opens. Mirrors how RealActionButton remaps the Action button.
+// On iPhone 16/17 the Camera Control button is -[SBCaptureHardwareButton]. Its gesture recognizer
+// calls _captureButtonGestureRecognizerAction: with a state: 1 = pressed down, 3 = released (a
+// click), 4 = cancelled. SpringBoard launches the Camera on release. We hook that method: when the
+// button is mapped to something else we swallow the down and, on release, run the chosen action and
+// skip the original, so the Camera never opens.
 //
-// Built from the iOS 26.1 SpringBoard (iPhone 17 family). If iOS 27 renamed the class or method,
-// the load line below logs it and nothing is hooked (no crash) — send me that log and I'll adjust.
+// Older camera-button devices use -[SBCameraHardwareButton _launchCameraIfReady]; we hook that too
+// as a fallback. Both hooks are skipped cleanly (no crash) if the class/method is absent.
 
-var BTN = "SBCameraHardwareButton";
+var CAPTURE = "SBCaptureHardwareButton";   // iPhone 16 / 17 Camera Control
+var CAMERA  = "SBCameraHardwareButton";    // older camera-button path (fallback)
 var on = true;
 
 function action() { return String(pref("action") || "Open Camera (default)"); }
+function active() { return on && action() !== "Open Camera (default)"; }
 
-// Perform the chosen action. All of these are plain SpringBoard message sends (same set as
-// RealActionButton). Wrapped so a bad app id / shortcut name can never take SpringBoard down.
+// Perform the chosen action. All plain SpringBoard message sends (same set as RealActionButton),
+// wrapped so a bad app id / shortcut name can never take SpringBoard down.
 function fire() {
   var app = cls("UIApplication").sharedApplication();
   var a = action();
@@ -44,33 +47,28 @@ function fire() {
   } catch (e) { log("[CameraRemap] action error:", String(e)); }
 }
 
-// Mirror SpringBoard's own gate so we act at exactly the moment the Camera would have launched,
-// not on the intermediate calls where it would no-op. If the getters aren't present (e.g. a
-// different iOS build), treat it as ready and act on entry.
-function ready(self) {
-  try {
-    var s = self.shouldLaunchCameraCondition();
-    var l = self.longPressCondition();
-    if (!s || !l) return true;
-    return !!s.isMet() && !!l.isMet();
-  } catch (e) { return true; }
-}
+// Primary: the Camera Control button on iPhone 16/17.
+hook(CAPTURE, "_captureButtonGestureRecognizerAction:", function (self, orig, recognizer) {
+  if (!active()) return orig(recognizer);
+  var st;
+  try { st = recognizer.state(); } catch (e) { return orig(recognizer); }
+  if (st === 1) return;            // swallow button-down (no viewfinder / prepare)
+  if (st === 3) { fire(); return; } // released: our action, and the Camera never launches
+  return orig(recognizer);         // cancelled (4) etc.: let SpringBoard clean up
+});
 
-hook(BTN, "_launchCameraIfReady", function(self, orig) {
-  if (!on) return orig();                              // tweak switched off
-  if (action() === "Open Camera (default)") return orig();  // leave stock behavior
-  try {
-    if (!ready(self)) return orig();                   // not a real launch yet; let it no-op
-  } catch (e) { return orig(); }
-  fire();                                               // our action instead of the Camera
+// Fallback: older devices whose camera button funnels through _launchCameraIfReady.
+hook(CAMERA, "_launchCameraIfReady", function (self, orig) {
+  if (!active()) return orig();
+  fire();
   // no orig() -> the Camera does not open
 });
 
-onSwitch(function(state) { on = state; });
+onSwitch(function (state) { on = state; });
 
-// One-time diagnostic, so we can confirm the class/method on the actual device.
+// One-time diagnostic, so we can see which button class is present on this device.
 (function () {
-  var c = cls(BTN);
-  log("[CameraRemap] loaded — class " + BTN + " " + (c ? "present" : "MISSING") +
+  log("[CameraRemap] loaded — capture:" + (cls(CAPTURE) ? "yes" : "no") +
+      " camera:" + (cls(CAMERA) ? "yes" : "no") +
       " | action=" + action() + " | " + device.model + " " + device.system);
 })();
