@@ -1,0 +1,13 @@
+{
+  "id": "com.xandergreer.appvol.youtube",
+  "name": "YouTube Volume",
+  "version": "1.0",
+  "author": "xandergreer",
+  "section": "Apps",
+  "app": "com.google.ios.youtube",
+  "description": "Scale YouTube's own audio volume to a percentage you choose (in-app AVFoundation scaling; the system and other apps are unaffected).",
+  "prefs": [
+    { "key": "n1", "kind": "note", "title": "Runs inside YouTube: Apps tab, pick YouTube, tap Inject. Re-inject after you close the app. Scales YouTube's AVFoundation audio only." },
+    { "key": "level", "title": "YouTube volume", "kind": "slider", "min": 0, "max": 100, "step": 5, "default": 100 }
+  ]
+}

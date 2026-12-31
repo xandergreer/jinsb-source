@@ -3,6 +3,32 @@
  "description": "Personal jinsb source for xandergreer.",
  "packages": [
   {
+   "id": "com.xandergreer.appvol.applemusic",
+   "name": "Apple Music Volume",
+   "version": "1.0",
+   "author": "xandergreer",
+   "description": "Scale Apple Music's own audio volume to a percentage you choose. Note: Apple Music may render audio in a system daemon out of its own process, in which case in-app scaling cannot reach it (the log will show whether any volume setter fires).",
+   "section": "Apps",
+   "app": "com.apple.Music",
+   "prefs": [
+    {
+     "key": "n1",
+     "kind": "note",
+     "title": "Runs inside Apple Music: Apps tab, pick Music, tap Inject. Apple Music may play through a system daemon; if so, in-app scaling has no effect. Check the log for a setVolume: call."
+    },
+    {
+     "key": "level",
+     "title": "Apple Music volume",
+     "kind": "slider",
+     "min": 0,
+     "max": 100,
+     "step": 5,
+     "default": 100
+    }
+   ],
+   "script": "// App Volume (jinsb app tweak) — scales THIS app's own audio-player volume to the % you set.\n// Run it from the Apps tab: pick the app, tap Inject. It lasts until the app is closed; re-inject\n// after a relaunch. This is in-process scaling of the app's AVFoundation players — iOS has no\n// OS-level per-app gain. It only affects audio the app renders in its own process through\n// AVFoundation (AVPlayer / AVAudioPlayer / AVAudioEngine mixer nodes). Audio rendered by a system\n// daemon (e.g. parts of Apple Music) or via raw CoreAudio / WebRTC is not reachable from here.\n\nfunction clampPct(v){ v = Number(v); if (!(v >= 0)) v = 100; if (v > 100) v = 100; return Math.round(v); }\n\nvar level = clampPct(pref(\"level\"));   // 0..100\nvar scale = level / 100;\nvar on = true;\nvar seen = [];                          // {obj, base, sel} of players we've scaled (capped)\n\nfunction eff(){ return on ? scale : 1; }\n\nfunction track(obj, base, sel){\n  seen.push({ obj: obj, base: base, sel: sel });\n  if (seen.length > 24) seen.shift();\n}\n\n// Treat each incoming volume as the app's intended \"base\", remember it, pass through base*scale.\n// Re-applying later calls the same setter with the stored base, which re-enters here and\n// re-scales correctly — no double-scaling, no reentrancy guard needed.\nfunction scaler(sel){\n  return function(self, orig, v){\n    var base = Number(v);\n    if (!(base >= 0)) return orig(v);\n    track(self, base, sel);\n    return orig(base * eff());\n  };\n}\n\nfunction hookVol(clsName, sel){\n  if (!cls(clsName)) return null;\n  try { hook(clsName, sel, scaler(sel)); return clsName + \".\" + sel.replace(\":\",\"\"); }\n  catch(e){ log(\"[AppVol] hook fail\", clsName, sel, String(e)); return null; }\n}\n\nvar hooked = [];\n[[\"AVPlayer\",\"setVolume:\"],\n [\"AVAudioPlayer\",\"setVolume:\"],\n [\"AVAudioMixerNode\",\"setOutputVolume:\"],\n [\"AVAudioPlayerNode\",\"setVolume:\"]].forEach(function(h){\n  var r = hookVol(h[0], h[1]); if (r) hooked.push(r);\n});\n\n// Re-apply the current scale to everything we've already scaled (slider moved / toggled).\nfunction reapply(){\n  for (var i=0;i<seen.length;i++){\n    var e = seen[i];\n    try { e.obj.call(e.sel, e.base); } catch(err){}\n  }\n}\n\nonPrefs(function(){ level = clampPct(pref(\"level\")); scale = level/100; reapply(); });\nonSwitch(function(s){ on = s; reapply(); });\n\n// Probe: which AVFoundation audio classes exist in this app. The app's audio path then shows\n// itself in jinsb's \"first call of -[AVPlayer setVolume:]\" lines when you play something.\nlog(\"[AppVol] level \" + level + \"% | hooks: \" + (hooked.join(\", \") || \"NONE\") +\n    \" | present AVPlayer:\" + (cls(\"AVPlayer\")?\"y\":\"n\") +\n    \" AVAudioPlayer:\" + (cls(\"AVAudioPlayer\")?\"y\":\"n\") +\n    \" AVAudioEngine:\" + (cls(\"AVAudioEngine\")?\"y\":\"n\") +\n    \" | \" + device.model + \" \" + device.system);\n"
+  },
+  {
    "id": "com.xandergreer.camremap",
    "name": "Camera Remap",
    "version": "1.1",
@@ -45,6 +71,32 @@
     }
    ],
    "script": "// Camera Remap — a press of the Camera Control button (iPhone 16 / 17) does what you choose\n// instead of opening the Camera.\n//\n// On iPhone 16/17 the Camera Control button is -[SBCaptureHardwareButton]. Its gesture recognizer\n// calls _captureButtonGestureRecognizerAction: with a state: 1 = pressed down, 3 = released (a\n// click), 4 = cancelled. SpringBoard launches the Camera on release. We hook that method: when the\n// button is mapped to something else we swallow the down and, on release, run the chosen action and\n// skip the original, so the Camera never opens.\n//\n// Older camera-button devices use -[SBCameraHardwareButton _launchCameraIfReady]; we hook that too\n// as a fallback. Both hooks are skipped cleanly (no crash) if the class/method is absent.\n\nvar CAPTURE = \"SBCaptureHardwareButton\";   // iPhone 16 / 17 Camera Control\nvar CAMERA  = \"SBCameraHardwareButton\";    // older camera-button path (fallback)\nvar on = true;\n\nfunction action() { return String(pref(\"action\") || \"Open Camera (default)\"); }\nfunction active() { return on && action() !== \"Open Camera (default)\"; }\n\n// Perform the chosen action. All plain SpringBoard message sends (same set as RealActionButton),\n// wrapped so a bad app id / shortcut name can never take SpringBoard down.\nfunction fire() {\n  var app = cls(\"UIApplication\").sharedApplication();\n  var a = action();\n  try {\n    if (a === \"Launch an app\") {\n      var id = String(pref(\"appid\") || \"\").trim();\n      if (id.length) app.launchApplicationWithIdentifier_suspended_(id, false);\n    } else if (a === \"Run a Shortcut\") {\n      var name = String(pref(\"shortcut\") || \"\").trim();\n      if (name.length) {\n        var url = cls(\"NSURL\").URLWithString_(\"shortcuts://run-shortcut?name=\" + encodeURIComponent(name));\n        if (url) app.openURL_options_completionHandler_(url, {}, null);\n      }\n    } else if (a === \"Flashlight\") {\n      var fc = cls(\"SBUIFlashlightController\").sharedInstance();\n      if (fc) fc.setLevel_(fc.level() ? 0 : 4);\n    } else if (a === \"Screenshot\") {\n      app.takeScreenshot();\n    } else if (a === \"Lock\") {\n      app._simulateLockButtonPress();\n    } else if (a === \"Mute ring\") {\n      var r = app.ringerControl();\n      if (r) r.setRingerMuted_withFeedback_reason_clientType_(!r._accessibilityIsRingerMuted(), true, \"CameraRemap\", 0);\n    }\n    // \"Nothing\" -> swallow the press.  \"Open Camera (default)\" never reaches fire().\n  } catch (e) { log(\"[CameraRemap] action error:\", String(e)); }\n}\n\n// Primary: the Camera Control button on iPhone 16/17.\nhook(CAPTURE, \"_captureButtonGestureRecognizerAction:\", function (self, orig, recognizer) {\n  if (!active()) return orig(recognizer);\n  var st;\n  try { st = recognizer.state(); } catch (e) { return orig(recognizer); }\n  if (st === 1) return;            // swallow button-down (no viewfinder / prepare)\n  if (st === 3) { fire(); return; } // released: our action, and the Camera never launches\n  return orig(recognizer);         // cancelled (4) etc.: let SpringBoard clean up\n});\n\n// Fallback: older devices whose camera button funnels through _launchCameraIfReady.\nhook(CAMERA, \"_launchCameraIfReady\", function (self, orig) {\n  if (!active()) return orig();\n  fire();\n  // no orig() -> the Camera does not open\n});\n\nonSwitch(function (state) { on = state; });\n\n// One-time diagnostic, so we can see which button class is present on this device.\n(function () {\n  log(\"[CameraRemap] loaded — capture:\" + (cls(CAPTURE) ? \"yes\" : \"no\") +\n      \" camera:\" + (cls(CAMERA) ? \"yes\" : \"no\") +\n      \" | action=\" + action() + \" | \" + device.model + \" \" + device.system);\n})();\n"
+  },
+  {
+   "id": "com.xandergreer.appvol.youtube",
+   "name": "YouTube Volume",
+   "version": "1.0",
+   "author": "xandergreer",
+   "description": "Scale YouTube's own audio volume to a percentage you choose (in-app AVFoundation scaling; the system and other apps are unaffected).",
+   "section": "Apps",
+   "app": "com.google.ios.youtube",
+   "prefs": [
+    {
+     "key": "n1",
+     "kind": "note",
+     "title": "Runs inside YouTube: Apps tab, pick YouTube, tap Inject. Re-inject after you close the app. Scales YouTube's AVFoundation audio only."
+    },
+    {
+     "key": "level",
+     "title": "YouTube volume",
+     "kind": "slider",
+     "min": 0,
+     "max": 100,
+     "step": 5,
+     "default": 100
+    }
+   ],
+   "script": "// App Volume (jinsb app tweak) — scales THIS app's own audio-player volume to the % you set.\n// Run it from the Apps tab: pick the app, tap Inject. It lasts until the app is closed; re-inject\n// after a relaunch. This is in-process scaling of the app's AVFoundation players — iOS has no\n// OS-level per-app gain. It only affects audio the app renders in its own process through\n// AVFoundation (AVPlayer / AVAudioPlayer / AVAudioEngine mixer nodes). Audio rendered by a system\n// daemon (e.g. parts of Apple Music) or via raw CoreAudio / WebRTC is not reachable from here.\n\nfunction clampPct(v){ v = Number(v); if (!(v >= 0)) v = 100; if (v > 100) v = 100; return Math.round(v); }\n\nvar level = clampPct(pref(\"level\"));   // 0..100\nvar scale = level / 100;\nvar on = true;\nvar seen = [];                          // {obj, base, sel} of players we've scaled (capped)\n\nfunction eff(){ return on ? scale : 1; }\n\nfunction track(obj, base, sel){\n  seen.push({ obj: obj, base: base, sel: sel });\n  if (seen.length > 24) seen.shift();\n}\n\n// Treat each incoming volume as the app's intended \"base\", remember it, pass through base*scale.\n// Re-applying later calls the same setter with the stored base, which re-enters here and\n// re-scales correctly — no double-scaling, no reentrancy guard needed.\nfunction scaler(sel){\n  return function(self, orig, v){\n    var base = Number(v);\n    if (!(base >= 0)) return orig(v);\n    track(self, base, sel);\n    return orig(base * eff());\n  };\n}\n\nfunction hookVol(clsName, sel){\n  if (!cls(clsName)) return null;\n  try { hook(clsName, sel, scaler(sel)); return clsName + \".\" + sel.replace(\":\",\"\"); }\n  catch(e){ log(\"[AppVol] hook fail\", clsName, sel, String(e)); return null; }\n}\n\nvar hooked = [];\n[[\"AVPlayer\",\"setVolume:\"],\n [\"AVAudioPlayer\",\"setVolume:\"],\n [\"AVAudioMixerNode\",\"setOutputVolume:\"],\n [\"AVAudioPlayerNode\",\"setVolume:\"]].forEach(function(h){\n  var r = hookVol(h[0], h[1]); if (r) hooked.push(r);\n});\n\n// Re-apply the current scale to everything we've already scaled (slider moved / toggled).\nfunction reapply(){\n  for (var i=0;i<seen.length;i++){\n    var e = seen[i];\n    try { e.obj.call(e.sel, e.base); } catch(err){}\n  }\n}\n\nonPrefs(function(){ level = clampPct(pref(\"level\")); scale = level/100; reapply(); });\nonSwitch(function(s){ on = s; reapply(); });\n\n// Probe: which AVFoundation audio classes exist in this app. The app's audio path then shows\n// itself in jinsb's \"first call of -[AVPlayer setVolume:]\" lines when you play something.\nlog(\"[AppVol] level \" + level + \"% | hooks: \" + (hooked.join(\", \") || \"NONE\") +\n    \" | present AVPlayer:\" + (cls(\"AVPlayer\")?\"y\":\"n\") +\n    \" AVAudioPlayer:\" + (cls(\"AVAudioPlayer\")?\"y\":\"n\") +\n    \" AVAudioEngine:\" + (cls(\"AVAudioEngine\")?\"y\":\"n\") +\n    \" | \" + device.model + \" \" + device.system);\n"
   }
  ]
 }
