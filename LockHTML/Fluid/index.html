@@ -70,7 +70,6 @@
 <div id="pill">
   <button id="bPalette" aria-label="Change colors"><span id="swatch"></span></button>
   <button id="bDrift" aria-label="Drift when idle"><svg viewBox="0 0 24 24"><path d="M3 8c3-3 6-3 9 0s6 3 9 0M3 15c3-3 6-3 9 0s6 3 9 0"/></svg></button>
-  <button id="bClock" aria-label="Clock"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button>
 </div>
 
 <script>
@@ -103,6 +102,7 @@ const params = new URLSearchParams(location.search);
 const KEY = 'lockhtml-fluid';
 const opt = { palette: 'spectrum', clock: false, drift: true };
 try { Object.assign(opt, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+opt.clock = false;          // only the URL (?clock=1) turns the clock on
 if (params.has('palette')) opt.palette = params.get('palette').toLowerCase();
 for (const k of ['clock', 'drift']) if (params.has(k)) opt[k] = params.get(k) !== '0';
 if (!(opt.palette in PALETTES)) opt.palette = 'spectrum';
@@ -440,7 +440,7 @@ function tick() {
 }
 function sync() {
   clock.classList.toggle('on', opt.clock);
-  $('bClock').setAttribute('aria-pressed', opt.clock); $('bDrift').setAttribute('aria-pressed', opt.drift);
+  $('bDrift').setAttribute('aria-pressed', opt.drift);
   const css = [0, .2, .4, .6, .8, 1].map(t => `rgb(${colorAt(t).map(v => Math.round(255 * Math.pow(v, 1 / 2.2)))})`);
   $('swatch').style.background = `conic-gradient(${css})`;
   tick();
@@ -455,7 +455,6 @@ button('bPalette', () => {
   for (let i = 0; i < 3; i++) bursts.push({ x: aspect * (.25 + .25 * i), y: .42 + .12 * (i % 2), hue: i / 3 });   // a taste of it
 });
 button('bDrift', () => { opt.drift = !opt.drift; });
-button('bClock', () => { opt.clock = !opt.clock; });
 
 /* ---------- Life cycle ---------- */
 addEventListener('resize', resize);
