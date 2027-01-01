@@ -14,10 +14,10 @@ https://raw.githubusercontent.com/xandergreer/jinsb-source/main/repo.json
 | Camera Remap | Remap the Camera Control button (iPhone 16/17): a press runs your choice — launch an app, run a Shortcut, flashlight, screenshot, lock, mute — instead of opening the Camera. Configure it in the tweak's settings. |
 |
 
-##LockHTML wallpapers
-| name | about |
-|---|---|
-| Neon Cyber | Cool Neon cyber style interactive lockscreen |
+## LockHTML wallpapers
+| name | about | URL
+|---|---|---|
+| Neon Cyber | Cool Neon cyber style interactive lockscreen | 
 |
 
 ## Adding or changing a tweak
