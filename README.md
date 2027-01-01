@@ -17,7 +17,8 @@ https://raw.githubusercontent.com/xandergreer/jinsb-source/main/repo.json
 ## LockHTML wallpapers
 | name | about | URL
 |---|---|---|
-| Neon Cyber | Cool Neon cyber style interactive lockscreen | 
+| Neon Cyber | Cool Neon cyber style interactive lockscreen | https://xandergreer.github.io/jinsb-source/LockHTML/Neoncyber/ |
+| Fluid | Glowing fluid colors on OLED black that follow your taps and drags | https://xandergreer.github.io/jinsb-source/LockHTML/Fluid/ |
 |
 
 ## Adding or changing a tweak

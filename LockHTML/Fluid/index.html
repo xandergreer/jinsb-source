@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<!--
+  Fluid - an interactive ink-in-the-dark page for LockHTML Reborn (jinsb).
+  One file, no network requests. Needs WebGL2 (falls back to a simple 2D glow without it).
+
+  Options go on the end of the URL and win over what was last picked on screen:
+    ?palette=spectrum | neon | aurora | ember | ice
+    ?clock=1     show the page's own clock (off by default: the iOS clock sits on top of this page)
+    ?drift=0     stay black until touched
+    ?controls=0  never show the little control pill
+  Example: .../LockHTML/Fluid/?palette=aurora&drift=0
+
+  Method: Jos Stam's "Stable Fluids" on the GPU, in the spirit of Pavel Dobryakov's
+  WebGL Fluid Simulation (https://paveldogreat.github.io/WebGL-Fluid-Simulation/).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Fluid</title>
+<style>
+  * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    position: fixed; inset: 0; width: 100%; height: 100vh; height: 100dvh;
+    overflow: hidden; overscroll-behavior: none; background: #000;
+    touch-action: none; -webkit-touch-callout: none;
+    -webkit-user-select: none; user-select: none;
+    font-family: -apple-system, system-ui, sans-serif; color: #fff;
+  }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+  #clock {
+    position: absolute; left: 0; right: 0; top: calc(max(env(safe-area-inset-top), 44px) + 34px);
+    text-align: center; pointer-events: none; opacity: 0; transition: opacity .5s;
+    text-shadow: 0 0 24px rgba(0,0,0,.55);
+  }
+  #clock.on { opacity: .94; }
+  #date { font-size: 20px; font-weight: 500; }
+  #time {
+    font-family: ui-rounded, -apple-system, system-ui, sans-serif;
+    font-size: min(25vw, 108px); line-height: 1.05; font-weight: 500;
+    letter-spacing: -.02em; font-variant-numeric: tabular-nums;
+  }
+
+  /* Clears the unlock gesture bar and the iOS flashlight / camera buttons. */
+  #pill {
+    position: absolute; left: 50%; bottom: calc(max(env(safe-area-inset-bottom), 34px) + 90px);
+    transform: translate(-50%, 8px); display: flex; padding: 2px; border-radius: 26px;
+    background: rgba(18,18,20,.72); border: 1px solid rgba(255,255,255,.1);
+    opacity: 0; pointer-events: none; transition: opacity .35s, transform .35s;
+  }
+  #pill.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  #pill button {
+    appearance: none; -webkit-appearance: none; border: 0; background: none; padding: 0;
+    width: 48px; height: 44px; display: grid; place-items: center;
+    color: rgba(255,255,255,.42); touch-action: none; font: inherit;
+  }
+  #pill button[aria-pressed="true"] { color: #fff; }
+  #pill svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  #swatch { width: 22px; height: 22px; border-radius: 50%; }
+  @media (prefers-reduced-motion: reduce) { #pill, #clock { transition: none; } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="clock"><div id="date"></div><div id="time"></div></div>
+
+<div id="pill">
+  <button id="bPalette" aria-label="Change colors"><span id="swatch"></span></button>
+  <button id="bDrift" aria-label="Drift when idle"><svg viewBox="0 0 24 24"><path d="M3 8c3-3 6-3 9 0s6 3 9 0M3 15c3-3 6-3 9 0s6 3 9 0"/></svg></button>
+  <button id="bClock" aria-label="Clock"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ---------- Things worth tweaking ---------- */
+const TUNE = {
+  dyeRes: [640, 480, 352],  // color detail on the short side; steps down if frames run slow
+  simRes: 144,              // motion detail on the short side
+  pressureSteps: 18,
+  swirl: 5,                 // how much it curls
+  dyeFade: 0.6,             // color lost per second (higher = back to black sooner)
+  flowFade: 0.3,            // motion lost per second
+  brush: 0.05,              // finger width, as a part of the short side
+  maxDpr: 2
+};
+const PALETTES = {
+  spectrum: null,           // travels round the whole color wheel as you drag
+  neon:   ['#ff1f8f', '#7a2bff', '#00c8ff', '#ff3d5a'],
+  aurora: ['#00ff9d', '#00b7ff', '#6a3dff', '#19ffd6'],
+  ember:  ['#ff3300', '#ff8a00', '#ff0a4b', '#ffc400'],
+  ice:    ['#2f6bff', '#39d0ff', '#9fe6ff', '#5a4bff']
+};
+
+/* ---------- Settings ---------- */
+const $ = id => document.getElementById(id);
+const canvas = $('c');
+const params = new URLSearchParams(location.search);
+const KEY = 'lockhtml-fluid';
+const opt = { palette: 'spectrum', clock: false, drift: true };
+try { Object.assign(opt, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+if (params.has('palette')) opt.palette = params.get('palette').toLowerCase();
+for (const k of ['clock', 'drift']) if (params.has(k)) opt[k] = params.get(k) !== '0';
+if (!(opt.palette in PALETTES)) opt.palette = 'spectrum';
+const controls = params.get('controls') !== '0';
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(opt)); } catch (e) {} };
+
+/* ---------- Color (linear light, 0..1) ---------- */
+function hsv(h) {
+  const f = n => { const k = (n + h * 6) % 6; return 1 - Math.max(0, Math.min(k, 4 - k, 1)); };
+  return [f(5), f(3), f(1)];
+}
+const lists = {};
+for (const name in PALETTES) if (PALETTES[name]) lists[name] = PALETTES[name].map(c =>
+  [1, 3, 5].map(i => Math.pow(parseInt(c.substr(i, 2), 16) / 255, 2.2)));
+function colorAt(t) {
+  const list = lists[opt.palette];
+  if (!list) return hsv(((t % 1) + 1) % 1);
+  const x = (((t % 1) + 1) % 1) * list.length, i = Math.floor(x), f = x - i, a = list[i % list.length], b = list[(i + 1) % list.length];
+  return a.map((v, k) => v + (b[k] - v) * f);
+}
+
+/* ---------- Renderers: each has resize(), splat(), step(dt), draw(), clear() ---------- */
+let aspect = 1, unit = 1;   // positions: x 0..aspect, y 0..1 (up). unit = length of the short side
+
+function makeFluid() {
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+  if (!gl) return null;
+  gl.getExtension('EXT_color_buffer_float');
+  gl.getExtension('EXT_color_buffer_half_float');
+
+  const VERT = `#version 300 es
+    precision highp float;
+    uniform vec2 px; out vec2 uv, L, R, T, B;
+    void main() {
+      vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+      uv = p; L = p - vec2(px.x, 0.); R = p + vec2(px.x, 0.); T = p + vec2(0., px.y); B = p - vec2(0., px.y);
+      gl_Position = vec4(p * 2. - 1., 0., 1.);
+    }`;
+  const HEAD = `#version 300 es
+    precision highp float; precision highp sampler2D;
+    in vec2 uv, L, R, T, B; out vec4 o;
+    uniform sampler2D a, b, c; uniform float dt, k, aspect; uniform vec2 px;
+  `;
+  function program(body) {
+    const p = gl.createProgram();
+    for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, HEAD + body]]) {
+      const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw Error(gl.getShaderInfoLog(s));
+      gl.attachShader(p, s);
+    }
+    gl.linkProgram(p); gl.useProgram(p);
+    const u = {};
+    for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) {
+      const n = gl.getActiveUniform(p, i).name; u[n] = gl.getUniformLocation(p, n);
+    }
+    ['a', 'b', 'c'].forEach((n, i) => u[n] && gl.uniform1i(u[n], i));
+    return { p, u };
+  }
+
+  let P;
+  try {
+    P = {
+      splat: program(`uniform vec2 p0, p1; uniform vec3 v; uniform float r, blend;
+        void main() {
+          vec2 p = uv * vec2(aspect, 1.), d = p1 - p0;
+          float t = clamp(dot(p - p0, d) / max(dot(d, d), 1e-9), 0., 1.);
+          vec2 q = p - p0 - d * t; float g = exp(-dot(q, q) / (r * r));
+          vec3 s = texture(a, uv).xyz;
+          o = vec4(blend > .5 ? mix(s, v, g) : min(s + v * g, 12.), 1.);
+        }`),
+      advect: program(`void main() {
+          vec2 q = uv - dt * texture(a, uv).xy / vec2(aspect, 1.);
+          o = vec4(texture(b, q).xyz * exp(-k * dt), 1.);
+        }`),
+      curl: program(`void main() {
+          o = vec4(.5 * (texture(a, R).y - texture(a, L).y - texture(a, T).x + texture(a, B).x), 0., 0., 1.);
+        }`),
+      swirl: program(`void main() {
+          float w = texture(b, uv).x;
+          vec2 f = vec2(abs(texture(b, T).x) - abs(texture(b, B).x), abs(texture(b, L).x) - abs(texture(b, R).x));
+          f = f / (length(f) + 1e-4) * w * k;
+          o = vec4(clamp(texture(a, uv).xy + f * dt, -8., 8.), 0., 1.);
+        }`),
+      diverge: program(`void main() {
+          vec2 v = texture(a, uv).xy;
+          float l = texture(a, L).x, r = texture(a, R).x, t = texture(a, T).y, b_ = texture(a, B).y;
+          if (L.x < 0.) l = -v.x; if (R.x > 1.) r = -v.x; if (T.y > 1.) t = -v.y; if (B.y < 0.) b_ = -v.y;
+          o = vec4(.5 * (r - l + t - b_), 0., 0., 1.);
+        }`),
+      pressure: program(`void main() {
+          o = vec4(.25 * (texture(a, L).x + texture(a, R).x + texture(a, T).x + texture(a, B).x - texture(b, uv).x), 0., 0., 1.);
+        }`),
+      project: program(`void main() {
+          o = vec4(texture(b, uv).xy - .5 * vec2(texture(a, R).x - texture(a, L).x, texture(a, T).x - texture(a, B).x), 0., 1.);
+        }`),
+      scale: program(`void main() { o = vec4(texture(a, uv).xyz * k, 1.); }`),
+      blur: program(`uniform vec2 dir;
+        void main() {
+          vec3 s = texture(a, uv).xyz * .227;
+          s += (texture(a, uv + dir * 1.385).xyz + texture(a, uv - dir * 1.385).xyz) * .316;
+          s += (texture(a, uv + dir * 3.231).xyz + texture(a, uv - dir * 3.231).xyz) * .070;
+          o = vec4(s, 1.);
+        }`),
+      show: program(`
+        float lum(vec2 p) { return length(texture(a, p).xyz); }
+        float hash(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
+        void main() {
+          vec3 s = texture(a, uv).xyz;
+          vec3 n = normalize(vec3(lum(R) - lum(L), lum(T) - lum(B), .3));
+          s *= clamp(.5 + .5 * n.z + .3 * dot(n.xy, vec2(-.6, .8)), .4, 1.3);
+          s += texture(b, uv).xyz * .45;
+          float m = max(s.r, max(s.g, s.b));
+          s *= (1. - exp(-1.15 * m)) / max(m, 1e-5);           // roll off brightness, keep the hue
+          s = mix(s, vec3(max(s.r, max(s.g, s.b))), .32 * smoothstep(1.2, 5., m));
+          s = pow(s, vec3(1. / 1.75));
+          s += (hash(gl_FragCoord.xy) - .5) / 255.;           // hides banding in the dark tails
+          float e = max(s.r, max(s.g, s.b));
+          s *= smoothstep(.035, .13, e);                      // faint residue becomes true #000
+          o = vec4(e < .04 ? vec3(0.) : s, 1.);
+        }`)
+    };
+  } catch (e) { console.error(e); return null; }
+  gl.bindVertexArray(gl.createVertexArray());
+  gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+
+  function target(w, h) {
+    const tex = gl.createTexture(), fb = gl.createFramebuffer();
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+                          [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    return { tex, fb, w, h };
+  }
+  const ok = (() => { const t = target(4, 4), r = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; drop(t); return r; })();
+  if (!ok) return null;
+  function drop(t) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); }
+  const pair = (w, h) => ({ a: target(w, h), b: target(w, h), swap() { [this.a, this.b] = [this.b, this.a]; } });
+
+  let vel, dye, prs, curl, div, glow, quality = 0;
+  const fit = s => { const u = aspect < 1; return [Math.round(u ? s : s * aspect), Math.round(u ? s / aspect : s)]; };
+
+  // Draw `prog` into `to` (null = screen), reading the given targets.
+  function run(prog, to, reads, set) {
+    gl.useProgram(prog.p);
+    reads.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t.tex); });
+    const u = prog.u;
+    if (u.px) gl.uniform2f(u.px, 1 / reads[0].w, 1 / reads[0].h);
+    if (u.aspect) gl.uniform1f(u.aspect, aspect);
+    if (set) set(u);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, to ? to.fb : null);
+    gl.viewport(0, 0, to ? to.w : canvas.width, to ? to.h : canvas.height);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  function makeDye() {
+    const old = dye, s = fit(TUNE.dyeRes[quality]); dye = pair(...s);
+    if (old) { run(P.scale, dye.a, [old.a], u => gl.uniform1f(u.k, 1)); drop(old.a); drop(old.b); }
+  }
+
+  return {
+    resize() {
+      const s = fit(TUNE.simRes), g = fit(96);
+      for (const t of [vel, prs, glow]) if (t) { drop(t.a); drop(t.b); }
+      for (const t of [curl, div]) if (t) drop(t);
+      vel = pair(...s); prs = pair(...s); glow = pair(...g); curl = target(...s); div = target(...s);
+      makeDye();
+    },
+    lower() { if (quality < TUNE.dyeRes.length - 1) { quality++; makeDye(); return true; } return false; },
+    splat(x0, y0, x1, y1, vx, vy, rgb, amount, r) {
+      const line = (u, rad, blend) => {
+        gl.uniform2f(u.p0, x0, y0); gl.uniform2f(u.p1, x1, y1); gl.uniform1f(u.r, rad); gl.uniform1f(u.blend, blend);
+      };
+      run(P.splat, vel.b, [vel.a], u => { line(u, r * 1.3, 1); gl.uniform3f(u.v, vx, vy, 0); }); vel.swap();
+      run(P.splat, dye.b, [dye.a], u => { line(u, r, 0); gl.uniform3f(u.v, rgb[0] * amount, rgb[1] * amount, rgb[2] * amount); }); dye.swap();
+    },
+    step(dt) {
+      run(P.curl, curl, [vel.a]);
+      run(P.swirl, vel.b, [vel.a, curl], u => { gl.uniform1f(u.dt, dt); gl.uniform1f(u.k, TUNE.swirl); }); vel.swap();
+      run(P.diverge, div, [vel.a]);
+      run(P.scale, prs.b, [prs.a], u => gl.uniform1f(u.k, .8)); prs.swap();
+      for (let i = 0; i < TUNE.pressureSteps; i++) { run(P.pressure, prs.b, [prs.a, div]); prs.swap(); }
+      run(P.project, vel.b, [prs.a, vel.a]); vel.swap();
+      const adv = k => u => { gl.uniform1f(u.dt, dt); gl.uniform1f(u.k, k); };
+      run(P.advect, vel.b, [vel.a, vel.a], adv(TUNE.flowFade)); vel.swap();
+      run(P.advect, dye.b, [vel.a, dye.a], adv(TUNE.dyeFade)); dye.swap();
+    },
+    draw() {
+      run(P.scale, glow.a, [dye.a], u => gl.uniform1f(u.k, 1));
+      for (const s of [1, 2]) for (const d of [[s / glow.a.w, 0], [0, s / glow.a.h]]) {
+        run(P.blur, glow.b, [glow.a], u => gl.uniform2f(u.dir, d[0], d[1])); glow.swap();
+      }
+      run(P.show, null, [dye.a, glow.a]);
+    },
+    clear() {
+      for (const t of [vel.a, dye.a, prs.a]) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.clear(gl.COLOR_BUFFER_BIT); }
+      this.draw();
+    }
+  };
+}
+
+function makeGlow() {       // only when WebGL2 is missing
+  const c = $('c').cloneNode(); $('c').replaceWith(c);
+  const g = c.getContext('2d', { alpha: false }); let dots = [];
+  return {
+    resize() { c.width = canvas.width; c.height = canvas.height; },
+    lower() { return false; },
+    splat(x0, y0, x1, y1, vx, vy, rgb, amount, r) {
+      const n = Math.min(12, 1 + Math.floor(Math.hypot(x1 - x0, y1 - y0) / (r * .6)));
+      for (let i = 0; i < n; i++) dots.push({ x: x0 + (x1 - x0) * (i + 1) / n, y: y0 + (y1 - y0) * (i + 1) / n,
+        vx: vx * .25, vy: vy * .25, r: r * 1.6, a: Math.min(.28, amount * .4), c: rgb.map(v => Math.round(255 * Math.pow(v, 1 / 2.2))).join() });
+      if (dots.length > 260) dots = dots.slice(-260);
+    },
+    step(dt) {
+      for (const d of dots) { d.x += d.vx * dt; d.y += d.vy * dt; d.vx *= 1 - dt; d.vy *= 1 - dt; d.r += dt * .02; d.a *= Math.exp(-dt * .9); }
+      dots = dots.filter(d => d.a > .01);
+    },
+    draw() {
+      const H = c.height; g.globalCompositeOperation = 'source-over'; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, H);
+      g.globalCompositeOperation = 'lighter';
+      for (const d of dots) {
+        const x = d.x * H, y = (1 - d.y) * H, r = d.r * H * 1.6, f = g.createRadialGradient(x, y, 0, x, y, r);
+        f.addColorStop(0, `rgba(${d.c},${d.a})`); f.addColorStop(1, `rgba(${d.c},0)`);
+        g.fillStyle = f; g.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+    },
+    clear() { dots = []; this.draw(); }
+  };
+}
+
+let sim = (params.get('renderer') !== '2d' && makeFluid()) || makeGlow();
+
+/* ---------- Size ---------- */
+let cssW = 0, cssH = 0;
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  if (!w || !h || (w === cssW && h === cssH)) return;
+  cssW = w; cssH = h; aspect = w / h; unit = Math.min(aspect, 1);
+  const d = Math.min(devicePixelRatio || 1, TUNE.maxDpr);
+  canvas.width = Math.round(w * d); canvas.height = Math.round(h * d);
+  sim.resize(); wake();
+}
+
+/* ---------- Touch ---------- */
+const fingers = new Map();
+let hue = Math.random(), bursts = [];
+const toSim = e => [e.clientX / cssW * aspect, 1 - e.clientY / cssH];
+
+addEventListener('pointerdown', e => {
+  if (e.target.closest('#pill')) return;
+  const [x, y] = toSim(e);
+  hue += .17;
+  fingers.set(e.pointerId, { x, y, px: x, py: y, hue, moved: 0, t: performance.now() });
+  bursts.push({ x, y, hue });
+  touched = performance.now(); wake();
+});
+addEventListener('pointermove', e => {
+  const f = fingers.get(e.pointerId); if (!f) return;
+  const [x, y] = toSim(e);
+  f.moved += Math.hypot(x - f.x, y - f.y); f.x = x; f.y = y;
+  touched = performance.now(); wake();
+});
+const lift = e => {
+  const f = fingers.get(e.pointerId); if (!f) return;
+  f.up = true;                                                // the next frame paints the last bit, then forgets it
+  if (e.type === 'pointerup' && f.moved < unit * .03 && performance.now() - f.t < 350) showPill();
+};
+addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
+for (const t of ['contextmenu', 'selectstart', 'dragstart', 'gesturestart']) addEventListener(t, e => e.preventDefault());
+addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+
+/* ---------- Painting ---------- */
+function paintFingers(dt) {
+  for (const b of bursts) {                                   // a tap: a ring of short jets
+    const n = 6, turn = Math.random() * 6.28;
+    for (let i = 0; i < n; i++) {
+      const a = turn + i / n * 6.283, cx = Math.cos(a), cy = Math.sin(a), q = unit * .035, s = unit * (1.5 + Math.random());
+      sim.splat(b.x + cx * q, b.y + cy * q, b.x + cx * q * 1.8, b.y + cy * q * 1.8, cx * s, cy * s, colorAt(b.hue + i * .05), .75, unit * .034);
+    }
+  }
+  bursts = [];
+  for (const [id, f] of fingers) {
+    const dx = f.x - f.px, dy = f.y - f.py, d = Math.hypot(dx, dy);
+    if (d > unit * .0008) {
+      let vx = dx / dt, vy = dy / dt; const v = Math.hypot(vx, vy), cap = Math.min(1, 5 / v);
+      vx *= cap; vy *= cap; f.hue += d * .4;
+      sim.splat(f.px, f.py, f.x, f.y, vx, vy, colorAt(f.hue), Math.min(1, .3 + v / unit * .2) * dt * 34, unit * TUNE.brush * (1 + Math.min(.5, v * .12)));
+      f.px = f.x; f.py = f.y; painted = now;
+    }
+    if (f.up) fingers.delete(id);
+  }
+}
+function paintDrift(dt) {                                     // two slow brushes, when nobody is touching
+  const ease = Math.min(1, (now - touched) / 1000 - 2.5); if (ease <= 0) { trail = null; return; }
+  const t = now / 1000, next = [0, 1].map(i => {
+    const s = i ? -1 : 1, q = t * .42 + i * 2.1;
+    return [aspect * (.5 + s * .34 * Math.sin(q * 1.13)), .47 + .3 * Math.sin(q * .71 + i * 1.7) + .05 * Math.cos(q * 1.9)];
+  });
+  if (trail) next.forEach(([x, y], i) => {
+    const [a, b] = trail[i], pulse = .5 + .5 * Math.sin(t * .8 + i * 2.6);
+    sim.splat(a, b, x, y, (x - a) / dt * 2.2, (y - b) / dt * 2.2, colorAt(t * .035 + i * .4), ease * (.15 + pulse) * dt * 3.2, unit * .055);
+  });
+  trail = next; painted = now;
+}
+
+/* ---------- Loop ---------- */
+let now = performance.now(), touched = now - 2400, painted = now, trail = null, raf = 0, last = 0, slow = 0, count = 0;
+function wake() { if (!raf && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } }
+function frame(t) {
+  raf = 0; now = performance.now();
+  const gap = last ? t - last : 16.7; last = t;
+  const dt = Math.min(Math.max(gap, 4), 33) / 1000;
+  if (bursts.length) painted = now;
+  paintFingers(dt);
+  if (opt.drift && !fingers.size) paintDrift(dt); else trail = null;
+  sim.step(dt); sim.draw();
+
+  if (gap < 250) { count++; if (gap > 21) slow++; }           // a slow second and a half: use a smaller picture
+  if (count >= 90) { if (slow > 50) sim.lower(); count = slow = 0; }
+
+  if (!opt.drift && !fingers.size && now - painted > 14000) { sim.clear(); return; }   // all black: stop using the GPU
+  raf = requestAnimationFrame(frame);
+}
+
+/* ---------- Clock and controls ---------- */
+const clock = $('clock'), pill = $('pill'); let pillTimer = 0, tickTimer = 0;
+function tick() {
+  clearTimeout(tickTimer); if (!opt.clock || document.hidden) return;
+  const d = new Date();
+  $('time').textContent = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
+    .formatToParts(d).filter(p => p.type !== 'dayPeriod').map(p => p.value).join('').trim();
+  $('date').textContent = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(d);
+  tickTimer = setTimeout(tick, 60050 - d % 60000);
+}
+function sync() {
+  clock.classList.toggle('on', opt.clock);
+  $('bClock').setAttribute('aria-pressed', opt.clock); $('bDrift').setAttribute('aria-pressed', opt.drift);
+  const css = [0, .2, .4, .6, .8, 1].map(t => `rgb(${colorAt(t).map(v => Math.round(255 * Math.pow(v, 1 / 2.2)))})`);
+  $('swatch').style.background = `conic-gradient(${css})`;
+  tick();
+}
+function showPill() {
+  if (!controls) return;
+  pill.classList.add('on'); clearTimeout(pillTimer); pillTimer = setTimeout(() => pill.classList.remove('on'), 3500);
+}
+function button(id, act) { $(id).addEventListener('click', () => { act(); save(); sync(); showPill(); wake(); }); }
+button('bPalette', () => {
+  const names = Object.keys(PALETTES); opt.palette = names[(names.indexOf(opt.palette) + 1) % names.length];
+  for (let i = 0; i < 3; i++) bursts.push({ x: aspect * (.25 + .25 * i), y: .42 + .12 * (i % 2), hue: i / 3 });   // a taste of it
+});
+button('bDrift', () => { opt.drift = !opt.drift; });
+button('bClock', () => { opt.clock = !opt.clock; });
+
+/* ---------- Life cycle ---------- */
+addEventListener('resize', resize);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { cancelAnimationFrame(raf); raf = 0; fingers.clear(); trail = null; } else { resize(); tick(); wake(); }
+});
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); cancelAnimationFrame(raf); raf = -1; });
+canvas.addEventListener('webglcontextrestored', () => { raf = 0; cssW = 0; sim = makeFluid() || makeGlow(); resize(); });
+
+sync(); resize(); wake();
+})();
+</script>
+</body>
+</html>
