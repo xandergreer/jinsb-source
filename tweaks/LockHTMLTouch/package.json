@@ -1,0 +1,12 @@
+{
+  "id": "com.xandergreer.lockhtmltouch",
+  "name": "LockHTML Touch",
+  "version": "0.1",
+  "author": "xandergreer",
+  "section": "Lock Screen",
+  "description": "Lets you touch the page that LockHTML Reborn shows on the lock screen. The page lies behind everything else there, so iOS takes the touches first; this passes them on. Needs LockHTML Reborn. Swiping up still unlocks.",
+  "prefs": [
+    { "key": "still", "title": "Keep the lock screen still while you draw", "kind": "switch", "default": true },
+    { "key": "note", "kind": "note", "title": "On: swiping sideways draws instead of opening the camera or widgets. Touches on notifications, buttons and the passcode are never passed to the page." }
+  ]
+}
