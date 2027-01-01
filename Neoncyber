@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>LockHTML Reborn — Interactive Aurora</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    /* Reset & Lockscreen-specific OLED defaults */
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: #000000;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #ffffff;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+      position: fixed;
+      inset: 0;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      touch-action: none;
+    }
+
+    /* Glassmorphic UI Layer */
+    .ui-layer {
+      position: relative;
+      z-index: 10;
+      width: 100%;
+      height: 100dvh;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: max(env(safe-area-inset-top, 24px), 52px);
+      padding-bottom: max(env(safe-area-inset-bottom, 24px), 48px);
+      padding-left: 20px;
+      padding-right: 20px;
+    }
+
+    .clock-container {
+      pointer-events: auto;
+      cursor: pointer;
+      transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+      text-align: center;
+      padding: 12px 24px;
+      border-radius: 28px;
+      background: rgba(12, 14, 20, 0.22);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+    }
+
+    .clock-container.hidden-clock {
+      opacity: 0;
+      transform: translateY(-16px) scale(0.95);
+      pointer-events: none;
+    }
+
+    .clock-time {
+      font-size: clamp(3.5rem, 15vw, 5.25rem);
+      font-weight: 200;
+      letter-spacing: -0.04em;
+      line-height: 0.98;
+      text-shadow: 0 0 28px var(--accent-glow, rgba(0, 242, 254, 0.35));
+      font-variant-numeric: tabular-nums;
+    }
+
+    .clock-date {
+      font-size: clamp(0.85rem, 3.2vw, 1.05rem);
+      font-weight: 400;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.72);
+      margin-top: 6px;
+    }
+
+    /* Bottom Floating Control Pill */
+    .control-pill {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      border-radius: 9999px;
+      background: rgba(10, 12, 16, 0.55);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      transition: transform 0.25s ease, opacity 0.25s ease;
+    }
+
+    .pill-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 9999px;
+      border: 1px solid transparent;
+      background: rgba(255, 255, 255, 0.04);
+      color: rgba(255, 255, 255, 0.88);
+      font-size: 0.78rem;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      cursor: pointer;
+      transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+      white-space: nowrap;
+    }
+
+    .pill-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: #ffffff;
+    }
+
+    .pill-btn:active {
+      transform: scale(0.94);
+    }
+
+    .pill-btn.active {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+    }
+
+    .theme-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      box-shadow: 0 0 10px currentColor;
+      flex-shrink: 0;
+    }
+
+    .divider {
+      width: 1px;
+      height: 18px;
+      background: rgba(255, 255, 255, 0.1);
+      flex-shrink: 0;
+    }
+
+    /* Subtle Toast Notification */
+    .toast {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%) scale(0.92);
+      z-index: 30;
+      padding: 8px 18px;
+      border-radius: 9999px;
+      background: rgba(12, 14, 18, 0.72);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: rgba(255, 255, 255, 0.92);
+      font-size: 0.78rem;
+      font-weight: 500;
+      letter-spacing: 0.03em;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+  </style>
+</head>
+<body>
+  <!-- Full-Screen Interactive Canvas -->
+  <canvas id="scene"></canvas>
+
+  <!-- Minimalist Floating UI Overlay -->
+  <div class="ui-layer">
+    <!-- Optional Glassmorphic Clock (Tap to hide/show) -->
+    <div id="clockContainer" class="clock-container" title="Tap to hide clock">
+      <div id="clockTime" class="clock-time">00:00</div>
+      <div id="clockDate" class="clock-date">FRI, JAN 1</div>
+    </div>
+
+    <!-- Sleek Bottom Control Pill (Safe above home indicator) -->
+    <div class="control-pill" id="controlPill">
+      <button id="themeBtn" class="pill-btn" aria-label="Switch Theme">
+        <span id="themeDot" class="theme-dot"></span>
+        <span id="themeLabel">Neon Cyber</span>
+      </button>
+
+      <div class="divider"></div>
+
+      <button id="clockToggleBtn" class="pill-btn active" aria-label="Toggle Clock">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"></circle>
+          <polyline points="12 6 12 12 16 14"></polyline>
+        </svg>
+        <span class="hidden sm:inline">Clock</span>
+      </button>
+
+      <div class="divider"></div>
+
+      <button id="modeBtn" class="pill-btn" aria-label="Toggle Touch Physics Mode">
+        <svg id="modeIcon" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48 2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48 2.83-2.83"></path>
+        </svg>
+        <span id="modeLabel">Attract</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Transient Feedback Pill -->
+  <div id="toast" class="toast">Neon Cyber</div>
+
+  <script>
+    (() => {
+      // ============================================================
+      // 1. THEME PALETTES (OLED-Optimized with vibrant glow tones)
+      // ============================================================
+      const THEMES = [
+        {
+          name: 'Neon Cyber',
+          dot: '#00f2fe',
+          glow: 'rgba(0, 242, 254, 0.35)',
+          aurora: [
+            'rgba(0, 242, 254, 0.14)',
+            'rgba(181, 55, 242, 0.12)',
+            'rgba(255, 42, 133, 0.10)'
+          ],
+          particles: ['#00f2fe', '#a855f7', '#ff2a85', '#67e8f9'],
+          lineRGB: '120, 220, 255',
+          rippleRGB: '0, 242, 254',
+          flashRGB: '168, 85, 247'
+        },
+        {
+          name: 'Northern Aurora',
+          dot: '#10b981',
+          glow: 'rgba(16, 185, 129, 0.35)',
+          aurora: [
+            'rgba(16, 185, 129, 0.15)',
+            'rgba(20, 184, 166, 0.12)',
+            'rgba(79, 70, 229, 0.11)'
+          ],
+          particles: ['#10b981', '#2dd4bf', '#6366f1', '#6ee7b7'],
+          lineRGB: '52, 211, 153',
+          rippleRGB: '45, 212, 191',
+          flashRGB: '79, 70, 229'
+        },
+        {
+          name: 'Solar Ember',
+          dot: '#f59e0b',
+          glow: 'rgba(245, 158, 11, 0.35)',
+          aurora: [
+            'rgba(245, 158, 11, 0.14)',
+            'rgba(249, 115, 22, 0.12)',
+            'rgba(225, 29, 72, 0.11)'
+          ],
+          particles: ['#fbbf24', '#fb923c', '#f43f5e', '#fde68a'],
+          lineRGB: '251, 146, 60',
+          rippleRGB: '245, 158, 11',
+          flashRGB: '225, 29, 72'
+        },
+        {
+          name: 'Midnight Zen',
+          dot: '#93c5fd',
+          glow: 'rgba(147, 197, 253, 0.32)',
+          aurora: [
+            'rgba(147, 197, 253, 0.11)',
+            'rgba(167, 139, 250, 0.10)',
+            'rgba(226, 232, 240, 0.08)'
+          ],
+          particles: ['#e2e8f0', '#93c5fd', '#c4b5fd', '#f8fafc'],
+          lineRGB: '186, 214, 255',
+          rippleRGB: '167, 139, 250',
+          flashRGB: '147, 197, 253'
+        }
+      ];
+
+      let currentThemeIndex = 0;
+      let gravityMode = 'attract'; // 'attract' or 'repel'
+      let clockVisible = true;
+
+      // ============================================================
+      // 2. DOM REFERENCES & UI HANDLERS
+      // ============================================================
+      const canvas = document.getElementById('scene');
+      const ctx = canvas.getContext('2d', { alpha: false });
+
+      const clockContainer = document.getElementById('clockContainer');
+      const clockTimeEl = document.getElementById('clockTime');
+      const clockDateEl = document.getElementById('clockDate');
+
+      const themeBtn = document.getElementById('themeBtn');
+      const themeDot = document.getElementById('themeDot');
+      const themeLabel = document.getElementById('themeLabel');
+      const clockToggleBtn = document.getElementById('clockToggleBtn');
+      const modeBtn = document.getElementById('modeBtn');
+      const modeLabel = document.getElementById('modeLabel');
+      const toastEl = document.getElementById('toast');
+
+      let toastTimer = null;
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.remove('show');
+        }, 1400);
+      }
+
+      function applyThemeUI() {
+        const theme = THEMES[currentThemeIndex];
+        themeDot.style.backgroundColor = theme.dot;
+        themeDot.style.color = theme.dot;
+        themeLabel.textContent = theme.name;
+        document.documentElement.style.setProperty('--accent-glow', theme.glow);
+      }
+
+      function updateClock() {
+        const now = new Date();
+        let hours = now.getHours();
+        const minutes = String(now.getMinutes()).padStart(2, '0');
+        // 24-hour or 12-hour friendly display (clean 12h without AM/PM clutter)
+        const displayHours = hours % 12 || 12;
+        clockTimeEl.textContent = `${displayHours}:${minutes}`;
+
+        const days = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+        const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+        clockDateEl.textContent = `${days[now.getDay()]}, ${months[now.getMonth()]} ${now.getDate()}`;
+      }
+
+      function toggleClock() {
+        clockVisible = !clockVisible;
+        clockContainer.classList.toggle('hidden-clock', !clockVisible);
+        clockToggleBtn.classList.toggle('active', clockVisible);
+        showToast(clockVisible ? 'Clock Shown' : 'Clock Hidden');
+      }
+
+      themeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        currentThemeIndex = (currentThemeIndex + 1) % THEMES.length;
+        applyThemeUI();
+        // Recolor existing particles smoothly
+        const palette = THEMES[currentThemeIndex].particles;
+        for (let i = 0; i < particles.length; i++) {
+          particles[i].color = palette[i % palette.length];
+        }
+        // Trigger a gentle center ripple for feedback
+        ripples.push(new Ripple(width * 0.5, height * 0.5, 1.1));
+        showToast(THEMES[currentThemeIndex].name);
+      });
+
+      clockToggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleClock();
+      });
+
+      clockContainer.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleClock();
+      });
+
+      modeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        gravityMode = gravityMode === 'attract' ? 'repel' : 'attract';
+        modeLabel.textContent = gravityMode === 'attract' ? 'Attract' : 'Repel';
+        modeBtn.classList.toggle('active', gravityMode === 'repel');
+        showToast(gravityMode === 'attract' ? 'Attract Mode' : 'Repel Mode');
+      });
+
+      // Prevent taps on the pill from firing shockwaves underneath
+      document.getElementById('controlPill').addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+      });
+
+      // ============================================================
+      // 3. CANVAS SIZING (HiDPI / Retina Responsive)
+      // ============================================================
+      let width = window.innerWidth;
+      let height = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      function resizeCanvas() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      window.addEventListener('resize', () => {
+        resizeCanvas();
+        initParticles();
+      });
+
+      // ============================================================
+      // 4. SIMULATION ENTITIES (Particles, Ripples, Energy Trail)
+      // ============================================================
+      let particles = [];
+      let ripples = [];
+      let trail = [];
+      let screenFlash = 0;
+
+      const pointer = {
+        x: 0,
+        y: 0,
+        active: false,
+        downTime: 0,
+        moved: false
+      };
+
+      class Particle {
+        constructor(palette) {
+          this.reset(palette);
+        }
+
+        reset(palette) {
+          this.x = Math.random() * width;
+          this.y = Math.random() * height;
+          const speed = 0.25 + Math.random() * 0.45;
+          const angle = Math.random() * Math.PI * 2;
+          this.vx = Math.cos(angle) * speed;
+          this.vy = Math.sin(angle) * speed;
+          this.baseRadius = 1.2 + Math.random() * 2.1;
+          this.radius = this.baseRadius;
+          this.color = palette[Math.floor(Math.random() * palette.length)];
+          this.alpha = 0.35 + Math.random() * 0.55;
+          this.phase = Math.random() * Math.PI * 2;
+          this.phaseSpeed = 0.015 + Math.random() * 0.025;
+        }
+
+        update(dt) {
+          // Organic gentle pulsing
+          this.phase += this.phaseSpeed * dt;
+          this.radius = this.baseRadius + Math.sin(this.phase) * 0.55;
+
+          // Pointer attraction / repulsion
+          if (pointer.active) {
+            const dx = pointer.x - this.x;
+            const dy = pointer.y - this.y;
+            const distSq = dx * dx + dy * dy;
+            const maxDist = 200;
+
+            if (distSq < maxDist * maxDist && distSq > 1) {
+              const dist = Math.sqrt(distSq);
+              const force = (1 - dist / maxDist) * 0.55 * dt;
+              const nx = dx / dist;
+              const ny = dy / dist;
+
+              if (gravityMode === 'attract') {
+                this.vx += nx * force;
+                this.vy += ny * force;
+              } else {
+                this.vx -= nx * force * 1.45;
+                this.vy -= ny * force * 1.45;
+              }
+            }
+          }
+
+          // Gentle velocity damping to keep movement silky
+          this.vx *= Math.pow(0.985, dt);
+          this.vy *= Math.pow(0.985, dt);
+
+          // Maintain slight minimum organic drift
+          const speed = Math.hypot(this.vx, this.vy);
+          if (speed < 0.18) {
+            const angle = this.phase;
+            this.vx += Math.cos(angle) * 0.015 * dt;
+            this.vy += Math.sin(angle) * 0.015 * dt;
+          } else if (speed > 8.5) {
+            this.vx = (this.vx / speed) * 8.5;
+            this.vy = (this.vy / speed) * 8.5;
+          }
+
+          this.x += this.vx * dt;
+          this.y += this.vy * dt;
+
+          // Wrap smoothly around edges
+          const pad = 20;
+          if (this.x < -pad) this.x = width + pad;
+          if (this.x > width + pad) this.x = -pad;
+          if (this.y < -pad) this.y = height + pad;
+          if (this.y > height + pad) this.y = -pad;
+        }
+
+        draw() {
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, Math.max(0.6, this.radius), 0, Math.PI * 2);
+          ctx.fillStyle = this.color;
+          ctx.globalAlpha = this.alpha;
+          ctx.fill();
+        }
+      }
+
+      class Ripple {
+        constructor(x, y, strength = 1) {
+          this.x = x;
+          this.y = y;
+          this.radius = 6;
+          this.maxRadius = Math.max(width, height) * 0.38 * strength;
+          this.alpha = 0.85;
+          this.lineWidth = 2.6;
+        }
+
+        update(dt) {
+          this.radius += (8.5 + (this.maxRadius - this.radius) * 0.045) * dt;
+          this.alpha = Math.max(0, 1 - this.radius / this.maxRadius);
+          this.lineWidth = Math.max(0.5, 2.6 * this.alpha);
+        }
+
+        draw(rgb) {
+          if (this.alpha <= 0.01) return;
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(${rgb}, ${this.alpha * 0.7})`;
+          ctx.lineWidth = this.lineWidth;
+          ctx.globalAlpha = 1;
+          ctx.stroke();
+
+          // Secondary inner echo ring
+          if (this.radius > 28) {
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.radius - 22, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(${rgb}, ${this.alpha * 0.32})`;
+            ctx.lineWidth = this.lineWidth * 0.6;
+            ctx.stroke();
+          }
+        }
+      }
+
+      function initParticles() {
+        const area = width * height;
+        // Balanced particle count for silky 60fps on mobile OLED displays
+        const count = Math.min(88, Math.max(42, Math.floor(area / 7500)));
+        const palette = THEMES[currentThemeIndex].particles;
+        particles = [];
+        for (let i = 0; i < count; i++) {
+          particles.push(new Particle(palette));
+        }
+      }
+
+      // ============================================================
+      // 5. SHOCKWAVE BURST & POINTER INTERACTIONS
+      // ============================================================
+      function triggerShockwave(x, y) {
+        ripples.push(new Ripple(x, y, 1.0));
+        screenFlash = Math.min(0.22, screenFlash + 0.14);
+
+        const blastRadius = 230;
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          const dx = p.x - x;
+          const dy = p.y - y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < blastRadius && dist > 0.5) {
+            const impulse = (1 - dist / blastRadius) * 6.8;
+            p.vx += (dx / dist) * impulse;
+            p.vy += (dy / dist) * impulse;
+          }
+        }
+      }
+
+      function onPointerDown(x, y) {
+        pointer.x = x;
+        pointer.y = y;
+        pointer.active = true;
+        pointer.downTime = performance.now();
+        pointer.moved = false;
+        trail.push({ x, y, life: 1.0 });
+      }
+
+      function onPointerMove(x, y) {
+        if (!pointer.active) return;
+        const dx = x - pointer.x;
+        const dy = y - pointer.y;
+        if (dx * dx + dy * dy > 16) pointer.moved = true;
+        pointer.x = x;
+        pointer.y = y;
+        trail.push({ x, y, life: 1.0 });
+        if (trail.length > 28) trail.shift();
+      }
+
+      function onPointerUp(x, y) {
+        const held = performance.now() - pointer.downTime;
+        // Tap / quick click creates an expanding shockwave burst
+        if (!pointer.moved || held < 260) {
+          triggerShockwave(x, y);
+        }
+        pointer.active = false;
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        onPointerDown(e.clientX, e.clientY);
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        onPointerMove(e.clientX, e.clientY);
+      });
+
+      window.addEventListener('pointerup', (e) => {
+        if (pointer.active) {
+          onPointerUp(e.clientX, e.clientY);
+        }
+      });
+
+      window.addEventListener('pointercancel', () => {
+        pointer.active = false;
+      });
+
+      // ============================================================
+      // 6. AURORA WAVES & RENDER LOOP (60fps)
+      // ============================================================
+      function drawAuroraWaves(time, colors) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+
+        for (let w = 0; w < 3; w++) {
+          ctx.beginPath();
+          const baseY = height * (0.28 + w * 0.22);
+          const amp = 45 + w * 20;
+          const freq = 0.0022 + w * 0.0007;
+          const speed = time * (0.00035 + w * 0.00012);
+
+          ctx.moveTo(0, height);
+          for (let x = 0; x <= width + 32; x += 32) {
+            const y =
+              baseY +
+              Math.sin(x * freq + speed + w * 2.1) * amp +
+              Math.cos(x * freq * 0.6 - speed * 1.3) * (amp * 0.45);
+            ctx.lineTo(x, y);
+          }
+          ctx.lineTo(width, height);
+          ctx.closePath();
+
+          const grad = ctx.createLinearGradient(0, baseY - amp * 1.6, 0, baseY + amp * 2.8);
+          grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+          grad.addColorStop(0.45, colors[w]);
+          grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+          ctx.fillStyle = grad;
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawTrail(rgb) {
+        if (trail.length < 2) return;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        for (let i = 1; i < trail.length; i++) {
+          const p0 = trail[i - 1];
+          const p1 = trail[i];
+          const alpha = p1.life * 0.65;
+          if (alpha <= 0.02) continue;
+
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
+          ctx.lineWidth = p1.life * 6.5;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawConstellations(theme) {
+        const maxDist = Math.min(135, width * 0.34);
+        const maxDistSq = maxDist * maxDist;
+
+        ctx.save();
+        ctx.lineWidth = 0.8;
+
+        // Particle-to-particle links
+        for (let i = 0; i < particles.length; i++) {
+          const a = particles[i];
+          for (let j = i + 1; j < particles.length; j++) {
+            const b = particles[j];
+            const dx = a.x - b.x;
+            const dy = a.y - b.y;
+            const distSq = dx * dx + dy * dy;
+
+            if (distSq < maxDistSq) {
+              const alpha = (1 - Math.sqrt(distSq) / maxDist) * 0.24;
+              ctx.beginPath();
+              ctx.moveTo(a.x, a.y);
+              ctx.lineTo(b.x, b.y);
+              ctx.strokeStyle = `rgba(${theme.lineRGB}, ${alpha})`;
+              ctx.stroke();
+            }
+          }
+
+          // Extra shimmering links to active touch pointer
+          if (pointer.active) {
+            const pdx = a.x - pointer.x;
+            const pdy = a.y - pointer.y;
+            const pDistSq = pdx * pdx + pdy * pdy;
+            const pMax = 185;
+            if (pDistSq < pMax * pMax) {
+              const alpha = (1 - Math.sqrt(pDistSq) / pMax) * 0.55;
+              ctx.beginPath();
+              ctx.moveTo(a.x, a.y);
+              ctx.lineTo(pointer.x, pointer.y);
+              ctx.strokeStyle = `rgba(${theme.rippleRGB}, ${alpha})`;
+              ctx.lineWidth = 1.1;
+              ctx.stroke();
+              ctx.lineWidth = 0.8;
+            }
+          }
+        }
+        ctx.restore();
+      }
+
+      let lastTime = performance.now();
+
+      function animate(now) {
+        const dt = Math.min(2.2, (now - lastTime) / 16.6667);
+        lastTime = now;
+
+        const theme = THEMES[currentThemeIndex];
+
+        // True OLED black base with subtle trailing persistence
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, width, height);
+
+        // Background aurora waves
+        drawAuroraWaves(now, theme.aurora);
+
+        // Soft color flash on tap shockwave
+        if (screenFlash > 0.005) {
+          ctx.fillStyle = `rgba(${theme.flashRGB}, ${screenFlash})`;
+          ctx.fillRect(0, 0, width, height);
+          screenFlash *= Math.pow(0.86, dt);
+        }
+
+        // Update particles
+        for (let i = 0; i < particles.length; i++) {
+          particles[i].update(dt);
+        }
+
+        // Draw constellation lines behind particles
+        drawConstellations(theme);
+
+        // Draw glowing particles
+        for (let i = 0; i < particles.length; i++) {
+          particles[i].draw();
+        }
+        ctx.globalAlpha = 1;
+
+        // Update and draw energy trail
+        for (let i = trail.length - 1; i >= 0; i--) {
+          trail[i].life -= 0.048 * dt;
+          if (trail[i].life <= 0) trail.splice(i, 1);
+        }
+        drawTrail(theme.rippleRGB);
+
+        // Active touch halo
+        if (pointer.active) {
+          const halo = ctx.createRadialGradient(pointer.x, pointer.y, 0, pointer.x, pointer.y, 58);
+          halo.addColorStop(0, `rgba(${theme.rippleRGB}, 0.28)`);
+          halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(pointer.x, pointer.y, 58, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Update and draw shockwave ripples
+        for (let i = ripples.length - 1; i >= 0; i--) {
+          ripples[i].update(dt);
+          ripples[i].draw(theme.rippleRGB);
+          if (ripples[i].alpha <= 0.01) {
+            ripples.splice(i, 1);
+          }
+        }
+
+        requestAnimationFrame(animate);
+      }
+
+      // ============================================================
+      // 7. BOOTSTRAP
+      // ============================================================
+      window.addEventListener('load', () => {
+        resizeCanvas();
+        applyThemeUI();
+        initParticles();
+        updateClock();
+        setInterval(updateClock, 1000);
+        requestAnimationFrame(animate);
+      });
+    })();
+  </script>
+</body>
+</html>
