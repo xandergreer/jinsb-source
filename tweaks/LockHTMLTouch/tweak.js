@@ -61,6 +61,46 @@ function free(window, touch) {
   web = page; width = page.bounds()[2]; return scrolls;
 }
 
+// ---------------- swipe down to Search ----------------
+// Two ways, since the names differ between versions of iOS: a gesture that says it is for Search is switched off before it
+// sees the touch, and the object that opens Search for the lock screen does not do so. Today View keeps its own search.
+const SEARCH = /search|spotlight/i, TODAY = /today|widget|spotlight|searchbar|searchfield/i;
+const noSearch = () => on && pref("nosearch") === true;
+let silenced = [], looked = new Map(), presenters = new Set();
+function forSearch(g) {                                    // by the action and the class of its targets, as its description has them
+  const key = String(g.hash()); let yes = looked.get(key); if (yes !== undefined) return yes;
+  const text = String(g.description()), parts = [...text.matchAll(/action=([^,>]+),\s*target=<?\(?<?(\w+)/g)];
+  yes = parts.some(p => SEARCH.test(p[1]) || SEARCH.test(p[2])); looked.set(key, yes); return yes;
+}
+function silence(window, touch) {
+  const host = coverSheet(), w = host ? host.window() : null; if (!w || !w.isEqual_(window)) return;
+  const chain = []; let v = touch.view();
+  for (let i = 0; v && i < 60; i++, v = v.superview()) { const name = String(v.class()); if (TODAY.test(name) || PRIVATE.test(name)) return; chain.push(v); }
+  for (const c of chain) for (const g of c.gestureRecognizers() || []) if (forSearch(g) && g.isEnabled()) { g.setEnabled_(false); silenced.push(g); say("gesture", "switched off a Search gesture on " + String(c.class())); }
+}
+function restoreSearch() { const l = silenced; silenced = []; looked.clear(); for (const g of l) attempt("gesture", () => g.setEnabled_(true)); }
+function onLaunch(self, orig, ...args) {
+  const source = args.find(a => a && typeof a === "object" && !Array.isArray(a)), from = attempt("source", () => source ? String(source.class()) : "") || "";
+  if (!noSearch() || /today|widget/i.test(from)) { log("LockHTML Touch: Search opened from", from || "?"); return orig(); }
+  log("LockHTML Touch: kept Search closed, asked by", from || "?");       // (no orig(): it does not open)
+}
+function findPresenter() {
+  const names = ["SBCoverSheetSpotlightPresenter", "SBDashBoardSpotlightPresenter"], c = cls("SBLockScreenManager").sharedInstance().coverSheetViewController();
+  if (c && c.respondsToSelector_("spotlightPresenter")) { const p = c.spotlightPresenter(); if (p) names.unshift(String(p.class())); }
+  for (const name of names) {
+    if (presenters.has(name) || !cls(name)) continue; presenters.add(name);
+    const found = [];
+    for (const line of String(cls(name)._shortMethodDescription()).split("\n")) {
+      const m = /^\s*-\s*\(void\)\s*([^;]+);/.exec(line); if (!m) continue;
+      const sel = m[1].includes(":") ? (m[1].match(/\w+:/g) || []).join("") : m[1].trim();
+      if (/^_?(launch|present|show)\w*(spotlight|search)/i.test(sel)) found.push(sel);
+    }
+    for (const sel of found) hook(name, sel, onLaunch);
+    log("LockHTML Touch: Search is opened by", name, found.join(" ") || "(no method found)");
+  }
+  if (!presenters.size) say("presenter", "what opens Search was not found");
+}
+
 function watch(window, event) {
   if (Number(event.type()) !== 0) return "";               // 0: touches
   const set = event.touchesForWindow_(window); if (!set) return "";
@@ -69,6 +109,7 @@ function watch(window, event) {
     const phase = Number(t.phase()); if (phase === STILL || (phase !== BEGAN && !fingers.size)) continue;
     const key = String(t.hash()); let f = fingers.get(key);
     if (phase === BEGAN) {
+      if (noSearch()) attempt("search gesture", () => silence(window, t));
       const scrolls = free(window, t); if (!scrolls) continue;
       const [x, y] = t.locationInView_(web); f = { id: 100 + (++seq % 1000), x, y, sent: now }; fingers.set(key, f);
       // Not from the bottom edge: that is the swipe that unlocks.
@@ -103,10 +144,11 @@ function tick() {
     const name = String(w.class()); if (hook(name, "sendEvent:", onEvent) !== false) { hooked = name; log("LockHTML Touch: watching", name); } else say("window", "cannot watch " + name);
   });
   if ((fingers.size || frozen.length) && Date.now() - lastEvent > 5000) forget();       // an end that never came
-  if (passcode && attempt("display", away)) passcode = false;
+  if (noSearch() && !presenters.size) attempt("presenter", findPresenter);
+  if ((passcode || looked.size) && attempt("display", away)) { passcode = false; looked.clear(); }
 }
 
-log("LockHTML Touch 1.0: start on", device.model, "iOS", device.system);
+log("LockHTML Touch 1.1: start on", device.model, "iOS", device.system);
 tick(); every(1, tick);
-onPrefs(() => { if (pref("still") === false) thaw(); });
-onSwitch(state => { on = !!state; if (!on) forget(); });
+onPrefs(() => { if (pref("still") === false) thaw(); if (noSearch()) attempt("presenter", findPresenter); else restoreSearch(); });
+onSwitch(state => { on = !!state; if (!on) { forget(); restoreSearch(); } });
