@@ -1,7 +1,7 @@
 {
   "id": "com.xandergreer.lockhtmltouch",
   "name": "LockHTML Touch",
-  "version": "0.1",
+  "version": "1.0",
   "author": "xandergreer",
   "section": "Lock Screen",
   "description": "Lets you touch the page that LockHTML Reborn shows on the lock screen. The page lies behind everything else there, so iOS takes the touches first; this passes them on. Needs LockHTML Reborn. Swiping up still unlocks.",

@@ -12,6 +12,7 @@ https://raw.githubusercontent.com/xandergreer/jinsb-source/main/repo.json
 | tweak | what it does |
 |---|---|
 | Camera Remap | Remap the Camera Control button (iPhone 16/17): a press runs your choice — launch an app, run a Shortcut, flashlight, screenshot, lock, mute — instead of opening the Camera. Configure it in the tweak's settings. |
+| LockHTML Touch | Lets you touch and draw on the page LockHTML Reborn shows on the lock screen. Needs LockHTML Reborn. Swiping up still unlocks; notifications, buttons and the passcode are left alone. |
 |
 
 ## LockHTML wallpapers

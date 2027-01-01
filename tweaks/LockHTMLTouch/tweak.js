@@ -106,7 +106,7 @@ function tick() {
   if (passcode && attempt("display", away)) passcode = false;
 }
 
-log("LockHTML Touch 0.1: start on", device.model, "iOS", device.system);
+log("LockHTML Touch 1.0: start on", device.model, "iOS", device.system);
 tick(); every(1, tick);
 onPrefs(() => { if (pref("still") === false) thaw(); });
 onSwitch(state => { on = !!state; if (!on) forget(); });
