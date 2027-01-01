@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arctic's jinsb tweaks</title>
+<meta name="description" content="Interactive lock screens and iPhone tweaks for jinsb.">
+<meta property="og:title" content="Arctic's jinsb tweaks">
+<meta property="og:description" content="Interactive lock screens and iPhone tweaks for jinsb.">
+<meta property="og:image" content="https://xandergreer.github.io/jinsb-source/screenshots/fluid.png">
+<meta name="theme-color" content="#1b5f86">
+<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chivo:ital,wght@0,400;0,600;1,800&display=swap" rel="stylesheet">
+<style>
+  :root { --deep: #0a2c35; --sea: #17655f; --blue: #1b5f86; --ice: #e6f3f2; --snow: #fff; --red: #e0322a; --line: #b4d3d1; }
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 400 17px/1.55 Chivo, system-ui, sans-serif; color: var(--deep); background: var(--ice); -webkit-text-size-adjust: 100%; }
+  a { color: inherit; text-underline-offset: 3px; }
+  :focus-visible { outline: 3px solid var(--red); outline-offset: 3px; }
+  .wrap { width: min(1040px, 100% - 40px); margin-inline: auto; }
+  h1, h2 { font-style: italic; font-weight: 800; letter-spacing: -.02em; line-height: 1.02; text-wrap: balance; }
+  h2 { font-size: 34px; }
+  h3 { font-size: 21px; font-weight: 600; line-height: 1.25; }
+
+  /* The tape look of the source's icon: sea colors, scan lines, a red misprint. */
+  .tape { color: var(--snow); padding: max(44px, env(safe-area-inset-top)) 0 64px;
+    background: repeating-linear-gradient(rgba(5,30,40,.16) 0 1px, transparent 1px 4px), linear-gradient(var(--blue), var(--sea) 46%); }
+  .hero { display: grid; gap: 44px; }
+  h1 { font-size: clamp(48px, 13.5vw, 92px); text-shadow: .035em .03em 0 var(--red); }
+  .lead { font-size: 20px; line-height: 1.45; margin-top: 20px; max-width: 32ch; }
+
+  .copy { display: flex; align-items: stretch; max-width: 470px; margin-top: 10px; background: var(--deep); color: var(--snow); border-radius: 8px; overflow: hidden; }
+  .copy code { flex: 1; min-width: 0; padding: 13px 14px; font: 400 14px/1.45 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+  .copy button { flex: none; width: 84px; border: 0; background: var(--snow); color: var(--deep); font: 600 16px Chivo, system-ui, sans-serif; cursor: pointer; border-radius: 0; margin: 2px; border-radius: 6px; }
+  .copy button:focus-visible { outline-offset: -5px; }
+  .source { margin-top: 30px; } .source p { font-weight: 600; }
+
+  .screens { display: grid; justify-items: center; gap: 20px; }
+  .phone { --w: 262px; position: relative; width: var(--w); height: calc(var(--w) * 2.174); border-radius: 42px; overflow: hidden; background: #000; box-shadow: 0 0 0 7px var(--deep), 0 0 0 9px rgba(255,255,255,.28); }
+  .phone iframe { position: absolute; top: 0; left: 0; width: 402px; height: 874px; border: 0; transform-origin: 0 0; transform: scale(calc(262 / 402)); }
+  .pick { display: flex; gap: 6px; }
+  .pick button { min-height: 44px; padding: 0 18px; border: 2px solid rgba(255,255,255,.55); border-radius: 8px; background: none; color: var(--snow); font: 600 16px Chivo, system-ui, sans-serif; cursor: pointer; }
+  .pick button[aria-pressed="true"] { background: var(--snow); border-color: var(--snow); color: var(--deep); }
+  .about { width: 100%; max-width: 400px; }
+
+  section { padding: 60px 0 0; }
+  .tweak { display: grid; grid-template-columns: 64px 1fr; gap: 6px 18px; padding: 26px 0; border-bottom: 1px solid var(--line); }
+  .tweak:last-child { border-bottom: 0; }
+  .tweak img { width: 64px; height: 64px; grid-row: span 2; }
+  .tweak p { max-width: 62ch; }
+  ol { padding-left: 24px; margin-top: 20px; max-width: 62ch; } li { padding: 5px 0 5px 6px; } li::marker { font-weight: 600; }
+  footer { margin-top: 64px; padding: 26px 0 max(34px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+
+  @media (min-width: 860px) {
+    .hero { grid-template-columns: 1fr 400px; align-items: center; gap: 60px; }
+    .tape { padding-block: 64px 72px; }
+    .lead { font-size: 22px; }
+  }
+</style>
+</head>
+<body>
+<header class="tape"><div class="wrap hero">
+  <div>
+    <h1>Arctic's jinsb tweaks</h1>
+    <p class="lead">Lock screens you can touch, and small tweaks for iPhones running <a href="https://github.com/34306/jinsb">jinsb</a>.</p>
+    <div class="source"><p>Add this in jinsb's Sources tab</p>
+      <div class="copy"><code>https://raw.githubusercontent.com/xandergreer/jinsb-source/main/repo.json</code><button type="button">Copy</button></div></div>
+  </div>
+  <div class="screens">
+    <div class="phone"><iframe id="live" title="Live preview of the lock screen" src="LockHTML/Fluid/"></iframe></div>
+    <div class="pick" role="group" aria-label="Lock screen to preview">
+      <button type="button" aria-pressed="true" data-page="Fluid" data-text="Glowing colors that follow your finger. Drag across the phone to try it.">Fluid</button>
+      <button type="button" aria-pressed="false" data-page="Neoncyber" data-text="A neon particle network that reacts to you. Drag or tap to try it.">Neon Cyber</button>
+    </div>
+    <div class="about"><p id="text" aria-live="polite">Glowing colors that follow your finger. Drag across the phone to try it.</p>
+      <div class="copy"><code id="link">https://xandergreer.github.io/jinsb-source/LockHTML/Fluid/</code><button type="button">Copy</button></div></div>
+  </div>
+</div></header>
+
+<main class="wrap">
+  <section><h2>Put one on your lock screen</h2>
+    <ol>
+      <li>Install LockHTML Reborn from <a href="https://github.com/JayyBG/jinsb-cooltweaks">jxyytf's source</a>.</li>
+      <li>Install LockHTML Touch from this source, so you can touch the page.</li>
+      <li>In LockHTML Reborn's settings, set Show to "Web page (URL)" and paste a link from above. Leave "Let it receive touches" off.</li>
+      <li>Tap Inject on jinsb's Log tab, then lock your phone.</li>
+    </ol></section>
+  <section><h2>Tweaks</h2>
+    <div class="tweak"><img src="tweaks/LockHTMLTouch/icon.png" alt=""><h3>LockHTML Touch</h3>
+      <p>Lets you touch and draw on the page LockHTML Reborn shows. Swiping up still unlocks, and touches on notifications, buttons and the passcode never reach the page.</p></div>
+    <div class="tweak"><img src="tweaks/CameraRemap/icon.png" alt=""><h3>Camera Remap</h3>
+      <p>Choose what the Camera Control button does on iPhone 16 and 17: open an app, run a Shortcut, turn on the flashlight, take a screenshot, lock the phone, mute it or do nothing.</p></div>
+  </section>
+</main>
+<footer><div class="wrap"><a href="https://github.com/xandergreer/jinsb-source">Source code and details on GitHub</a></div></footer>
+
+<script>
+for (const b of document.querySelectorAll('.copy button')) b.addEventListener('click', async () => {
+  const code = b.previousElementSibling; let done = false;
+  try { await navigator.clipboard.writeText(code.textContent); done = true; } catch (e) { getSelection().selectAllChildren(code); }
+  b.textContent = done ? 'Copied' : 'Selected'; clearTimeout(b.t); b.t = setTimeout(() => b.textContent = 'Copy', 1800);
+});
+const picks = [...document.querySelectorAll('.pick button')];
+for (const b of picks) b.addEventListener('click', () => {
+  if (b.getAttribute('aria-pressed') === 'true') return;
+  picks.forEach(p => p.setAttribute('aria-pressed', p === b));
+  document.getElementById('live').contentWindow.location.replace(new URL('LockHTML/' + b.dataset.page + '/', location.href));
+  document.getElementById('text').textContent = b.dataset.text;
+  document.getElementById('link').textContent = 'https://xandergreer.github.io/jinsb-source/LockHTML/' + b.dataset.page + '/';
+});
+</script>
+</body>
+</html>
