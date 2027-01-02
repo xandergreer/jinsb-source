@@ -39,8 +39,8 @@
   .screens { display: grid; justify-items: center; gap: 20px; }
   .phone { --w: 262px; position: relative; width: var(--w); height: calc(var(--w) * 2.174); border-radius: 42px; overflow: hidden; background: #000; box-shadow: 0 0 0 7px var(--deep), 0 0 0 9px rgba(255,255,255,.28); }
   .phone iframe { position: absolute; top: 0; left: 0; width: 402px; height: 874px; border: 0; transform-origin: 0 0; transform: scale(calc(262 / 402)); }
-  .pick { display: flex; gap: 6px; }
-  .pick button { min-height: 44px; padding: 0 18px; border: 2px solid rgba(255,255,255,.55); border-radius: 8px; background: none; color: var(--snow); font: 600 16px Chivo, system-ui, sans-serif; cursor: pointer; }
+  .pick { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+  .pick button { min-height: 44px; padding: 0 12px; border: 2px solid rgba(255,255,255,.55); border-radius: 8px; background: none; color: var(--snow); font: 600 15px Chivo, system-ui, sans-serif; cursor: pointer; }
   .pick button[aria-pressed="true"] { background: var(--snow); border-color: var(--snow); color: var(--deep); }
   .about { width: 100%; max-width: 400px; }
 
@@ -72,6 +72,7 @@
     <div class="pick" role="group" aria-label="Lock screen to preview">
       <button type="button" aria-pressed="true" data-page="Fluid" data-text="Glowing colors that follow your finger. Drag across the phone to try it.">Fluid</button>
       <button type="button" aria-pressed="false" data-page="Neoncyber" data-text="A neon particle network that reacts to you. Drag or tap to try it.">Neon Cyber</button>
+      <button type="button" aria-pressed="false" data-page="Wonderland" data-text="A stopwatch that hides a spiral. Spin the hands fast, about three times round. It has strong moving patterns.">Wonderland</button>
     </div>
     <div class="about"><p id="text" aria-live="polite">Glowing colors that follow your finger. Drag across the phone to try it.</p>
       <div class="copy"><code id="link">https://xandergreer.github.io/jinsb-source/LockHTML/Fluid/</code><button type="button">Copy</button></div></div>

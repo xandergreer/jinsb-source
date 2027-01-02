@@ -3,6 +3,7 @@
 <p>
   <img src="screenshots/fluid.png" width="240" alt="Fluid lock screen: glowing ink on black">
   <img src="screenshots/neon-cyber.png" width="240" alt="Neon Cyber lock screen: a neon particle network">
+  <img src="screenshots/wonderland.png" width="240" alt="Wonderland lock screen: a gold stopwatch on black">
 </p>
 
 **[Try the lock screens in your browser](https://xandergreer.github.io/jinsb-source/)**
@@ -62,6 +63,14 @@ https://xandergreer.github.io/jinsb-source/LockHTML/Fluid/
 https://xandergreer.github.io/jinsb-source/LockHTML/Neoncyber/
 ```
 
+**Wonderland**: a gold stopwatch. Spin the hands fast, about three times round, and the whole screen falls into a
+color spiral. Tap the dial to start or stop it, and the top button to reset. Contains strong moving patterns, which
+can bother people who are sensitive to them.
+
+```
+https://xandergreer.github.io/jinsb-source/LockHTML/Wonderland/
+```
+
 ### How to use them
 
 1. Install **LockHTML Reborn** from [jxyytf's source](https://github.com/JayyBG/jinsb-cooltweaks).
@@ -80,6 +89,15 @@ Add these to the end of the Fluid link, for example `https://xandergreer.github.
 | `drift=0` | stays black until you touch it |
 | `clock=1` | shows the page's own clock |
 | `controls=0` | hides the color and drift buttons |
+
+### Wonderland options
+
+| option | what it does |
+|---|---|
+| `palette=` | always uses `wonder`, `hearts`, `classic` or `tea`; otherwise the colors change each time |
+| `auto=1` | spins by itself every 20 seconds, for when touches are off |
+| `run=0` | the stopwatch waits at zero |
+| `sway=1` | the watch swings on its chain |
 
 ## Repo layout
 
